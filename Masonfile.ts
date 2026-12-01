@@ -39,6 +39,8 @@ interface PackConfig {
   commands?: string[]
   /** Environment for the install, build, pack and test commands (a larger Node heap). */
   env?: Record<string, string>
+  /** Logs the module's own build writes (globs); their tails are printed when the pack fails. */
+  failureLogs?: string[]
   /** The build stage's limit. */
   timeout: string
 }
@@ -47,7 +49,8 @@ interface PackConfig {
  * A native module, built on a Mac: `npm pack`'s prepack runs
  * scripts/update-sources.ts, which builds the Android libraries with the NDK
  * and the iOS xcframework with Xcode, so the tarball carries both. cmake
- * comes from the Android SDK and llvm-objcopy from the NDK, linked into
+ * comes from the Android SDK and llvm-objcopy from NDK r29 (older ones
+ * refuse its wildcard localize on Mach-O objects), linked into
  * .mason-bin. The script fetches zano_native_lib's LFS objects, so git-lfs
  * (a pinned release, checked against its published SHA-256) goes into
  * .mason-bin too, installing nothing on the Mac. Its submodules name
@@ -57,14 +60,14 @@ export const PACK: PackConfig = {
   installer: 'npm',
   native: true,
   build: [
-    'mkdir -p .mason-bin && ln -sf "$ANDROID_HOME/ndk/26.1.10909125/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-objcopy" .mason-bin/llvm-objcopy',
+    'mkdir -p .mason-bin && ln -sf "$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-objcopy" .mason-bin/llvm-objcopy',
     'test -x .mason-bin/git-lfs || (mkdir -p .mason-bin && curl -fsSL -o .mason-bin/git-lfs.zip https://github.com/git-lfs/git-lfs/releases/download/v3.8.1/git-lfs-darwin-arm64-v3.8.1.zip && echo "0ba10e897e0496412cd86eacaed4ed554c97ddc29bc5c709d28faa5eaaa2222c  .mason-bin/git-lfs.zip" | shasum -a 256 -c - && unzip -jo .mason-bin/git-lfs.zip git-lfs-3.8.1/git-lfs -d .mason-bin && rm .mason-bin/git-lfs.zip)'
   ],
   tools: {
     node: '22',
     java: '17',
     xcode: '>=26',
-    android: ['ndk;26.1.10909125', 'cmake;3.22.1'],
+    android: ['ndk;26.1.10909125', 'ndk;29.0.14206865', 'cmake;3.22.1'],
     androidLicenses: 'accept'
   },
   path: ['$PWD/.mason-bin', '$ANDROID_HOME/cmake/3.22.1/bin'],
@@ -310,6 +313,22 @@ export async function ensureCommands(
   }
 }
 
+/**
+ * Prints the last lines of each log the module's build wrote, since a native
+ * build leaves the real error in its own files on the node.
+ */
+export async function printFailureLogs(
+  ctx: Stage,
+  globs: string[] = PACK.failureLogs ?? []
+): Promise<void> {
+  for (const glob of globs) {
+    await ctx.sh(
+      `for f in ${glob}; do [ -f "$f" ] && { echo "== $f"; tail -n 80 "$f"; }; done; true`,
+      { allowFailure: true }
+    )
+  }
+}
+
 export async function packBuild(ctx: Stage): Promise<PackBuild> {
   const pins = parsePins(ctx.run.params.pins)
   const pkgPath = join(ctx.workspace, 'package.json')
@@ -335,7 +354,12 @@ export async function packBuild(ctx: Stage): Promise<PackBuild> {
   const out = join(ctx.workspace, OUT)
   await mkdir(out, { recursive: true })
   await ctx.log.section('pack', async () => {
-    await ctx.sh(withPath(`npm pack --pack-destination ${OUT}`), { env })
+    try {
+      await ctx.sh(withPath(`npm pack --pack-destination ${OUT}`), { env })
+    } catch (error) {
+      await printFailureLogs(ctx)
+      throw error
+    }
   })
   const packed = (await readdir(out)).filter(f => f.endsWith('.tgz'))
   if (packed.length !== 1) {
