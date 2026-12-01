@@ -50,7 +50,8 @@ interface PackConfig {
  * comes from the Android SDK and llvm-objcopy from the NDK, linked into
  * .mason-bin. The script fetches zano_native_lib's LFS objects, so git-lfs
  * (a pinned release, checked against its published SHA-256) goes into
- * .mason-bin too, installing nothing on the Mac.
+ * .mason-bin too, installing nothing on the Mac. Its submodules name
+ * GitHub's SSH URLs, read over HTTPS, since a pool Mac has no GitHub key.
  */
 export const PACK: PackConfig = {
   installer: 'npm',
@@ -68,6 +69,11 @@ export const PACK: PackConfig = {
   },
   path: ['$PWD/.mason-bin', '$ANDROID_HOME/cmake/3.22.1/bin'],
   commands: ['cmake', 'llvm-objcopy', 'git-lfs'],
+  env: {
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'url.https://github.com/.insteadOf',
+    GIT_CONFIG_VALUE_0: 'git@github.com:'
+  },
   timeout: '4h'
 }
 
