@@ -61,7 +61,7 @@ export const PACK: PackConfig = {
   native: true,
   build: [
     'mkdir -p .mason-bin && ln -sf "$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-objcopy" .mason-bin/llvm-objcopy',
-    'test -x .mason-bin/git-lfs || (mkdir -p .mason-bin && curl -fsSL -o .mason-bin/git-lfs.zip https://github.com/git-lfs/git-lfs/releases/download/v3.8.1/git-lfs-darwin-arm64-v3.8.1.zip && echo "0ba10e897e0496412cd86eacaed4ed554c97ddc29bc5c709d28faa5eaaa2222c  .mason-bin/git-lfs.zip" | shasum -a 256 -c - && unzip -jo .mason-bin/git-lfs.zip git-lfs-3.8.1/git-lfs -d .mason-bin && rm .mason-bin/git-lfs.zip)'
+    'test -x .mason-bin/git-lfs || (mkdir -p .mason-bin && curl -fsSL --retry 3 --retry-all-errors -o .mason-bin/git-lfs.zip https://github.com/git-lfs/git-lfs/releases/download/v3.8.1/git-lfs-darwin-arm64-v3.8.1.zip && echo "0ba10e897e0496412cd86eacaed4ed554c97ddc29bc5c709d28faa5eaaa2222c  .mason-bin/git-lfs.zip" | shasum -a 256 -c - && unzip -jo .mason-bin/git-lfs.zip git-lfs-3.8.1/git-lfs -d .mason-bin && rm .mason-bin/git-lfs.zip)'
   ],
   tools: {
     node: '22',
