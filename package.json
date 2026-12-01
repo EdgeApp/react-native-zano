@@ -30,7 +30,7 @@
     "lint": "eslint .",
     "prepack": "npm run update-sources",
     "prepare": "husky install && lint-staged && rimraf lib && tsc",
-    "test": "mocha",
+    "test": "mocha && node -r sucrase/register --test Masonfile.test.ts",
     "update-sources": "ZERO_AR_DATE=1 node -r sucrase/register ./scripts/update-sources.ts",
     "verify": "npm run lint && npm test && tsc --noEmit -p tsconfig.eslint.json"
   },
