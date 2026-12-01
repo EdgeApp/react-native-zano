@@ -48,13 +48,16 @@ interface PackConfig {
  * scripts/update-sources.ts, which builds the Android libraries with the NDK
  * and the iOS xcframework with Xcode, so the tarball carries both. cmake
  * comes from the Android SDK and llvm-objcopy from the NDK, linked into
- * .mason-bin.
+ * .mason-bin. The script fetches zano_native_lib's LFS objects, so git-lfs
+ * (a pinned release, checked against its published SHA-256) goes into
+ * .mason-bin too, installing nothing on the Mac.
  */
 export const PACK: PackConfig = {
   installer: 'npm',
   native: true,
   build: [
-    'mkdir -p .mason-bin && ln -sf "$ANDROID_HOME/ndk/26.1.10909125/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-objcopy" .mason-bin/llvm-objcopy'
+    'mkdir -p .mason-bin && ln -sf "$ANDROID_HOME/ndk/26.1.10909125/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-objcopy" .mason-bin/llvm-objcopy',
+    'test -x .mason-bin/git-lfs || (mkdir -p .mason-bin && curl -fsSL -o .mason-bin/git-lfs.zip https://github.com/git-lfs/git-lfs/releases/download/v3.8.1/git-lfs-darwin-arm64-v3.8.1.zip && echo "0ba10e897e0496412cd86eacaed4ed554c97ddc29bc5c709d28faa5eaaa2222c  .mason-bin/git-lfs.zip" | shasum -a 256 -c - && unzip -jo .mason-bin/git-lfs.zip git-lfs-3.8.1/git-lfs -d .mason-bin && rm .mason-bin/git-lfs.zip)'
   ],
   tools: {
     node: '22',
@@ -64,7 +67,7 @@ export const PACK: PackConfig = {
     androidLicenses: 'accept'
   },
   path: ['$PWD/.mason-bin', '$ANDROID_HOME/cmake/3.22.1/bin'],
-  commands: ['cmake', 'llvm-objcopy'],
+  commands: ['cmake', 'llvm-objcopy', 'git-lfs'],
   timeout: '4h'
 }
 
