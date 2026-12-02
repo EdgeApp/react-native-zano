@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- added: `signBytes`, which signs bytes with an open wallet's spend key through the wallet RPC `sign_message` and returns the signature and the spend public key, so a wallet can prove ownership of its address. The wallet signs a domain-separated hash of the bytes (Zano's v2 signature format), so these signatures can't stand in for other spend-key signatures.
+
 ## 0.6.0 (2026-09-28)
 
 - changed: Update `zano_native_lib` to `d49c25e` (Zano build 601) for the HF7 chain restart

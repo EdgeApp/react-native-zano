@@ -49,7 +49,17 @@ export interface FakeState {
    * out on the wire.
    */
   transferRequests?: any[]
+  /**
+   * Filled in by the fake: the `params` object of every `sign_message`
+   * request that reached the wallet RPC.
+   */
+  signRequests?: any[]
+  /** Forces `sign_message` to answer with this raw JSON-RPC payload. */
+  signResult?: object
 }
+
+export const FAKE_SIGNATURE = 'ab'.repeat(64)
+export const FAKE_SPEND_KEY = 'cd'.repeat(32)
 
 export const FAKE_ADDRESS = 'ZxFakeAddress'
 export const FAKE_SEED = 'fake seed words'
@@ -99,6 +109,8 @@ export function makeFakeZanoModule(state: FakeState): NativeZanoModule {
 
   const transferRequests: any[] = []
   state.transferRequests = transferRequests
+  const signRequests: any[] = []
+  state.signRequests = signRequests
 
   // Results for the async job protocol: `asyncCall` runs the work up front
   // and parks the payload here; `tryPullResult` delivers it on first pull.
@@ -201,16 +213,23 @@ export function makeFakeZanoModule(state: FakeState): NativeZanoModule {
         throw new Error(`No fake for asyncCall method ${methodName}`)
       }
       const request = JSON.parse(params)
-      if (request.method !== 'transfer') {
+      const jobId = nextJobId++
+      if (request.method === 'transfer') {
+        transferRequests.push(request.params)
+        jobResults.set(
+          jobId,
+          JSON.parse(ok({ tx_hash: 'FAKE_TX_HASH', tx_size: 1 }))
+        )
+      } else if (request.method === 'sign_message') {
+        signRequests.push(request.params)
+        jobResults.set(
+          jobId,
+          state.signResult ??
+            JSON.parse(ok({ sig: FAKE_SIGNATURE, pkey: FAKE_SPEND_KEY }))
+        )
+      } else {
         throw new Error(`No fake for invoke method ${String(request.method)}`)
       }
-      transferRequests.push(request.params)
-
-      const jobId = nextJobId++
-      jobResults.set(
-        jobId,
-        JSON.parse(ok({ tx_hash: 'FAKE_TX_HASH', tx_size: 1 }))
-      )
       return JSON.stringify({ job_id: jobId })
     },
 
