@@ -323,3 +323,10 @@ export interface BurnAssetParams {
 export interface BurnAssetResponse {
   tx_id: string
 }
+
+export interface SignMessageResponse {
+  /** The signature, as 128 hex characters */
+  sig: string
+  /** The wallet's spend public key, as 64 hex characters */
+  pkey: string
+}

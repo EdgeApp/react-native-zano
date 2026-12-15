@@ -38,6 +38,7 @@ All methods available in Zano's `plain_wallet_api` are available here. In additi
 - getTransactions - Fetches recent transactions for a wallet
 - whitelistAssets - Add assetIds to wallet's local whitelist
 - transfer - Sends funds to another wallet
+- signBytes - Signs bytes with a wallet's spend key, to prove ownership of its address
 
 ## Developing
 

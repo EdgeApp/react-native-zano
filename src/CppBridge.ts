@@ -1,5 +1,7 @@
 'use strict'
 
+import { base64 } from 'rfc4648'
+
 import {
   AddressInfo,
   asMaybeBusy,
@@ -14,6 +16,7 @@ import {
   GetSeedPhraseInfo,
   JsonRpc,
   ReturnCode,
+  SignMessageResponse,
   TransferParams,
   TransferResponse,
   TryPullResultResponse,
@@ -843,6 +846,35 @@ export class CppBridge {
 
     const result = this.handleRpcResponse(response)
     return result.tx_id
+  }
+
+  /**
+   * Signs bytes with an open wallet's spend key, through the wallet RPC
+   * `sign_message`. The signature proves ownership of the wallet's address.
+   *
+   * The wallet signs a hash of the bytes under its own domain tag, the
+   * format the daemon's `validate_signature` reports as "v2", so the
+   * signature can't stand in for any other signature by the spend key.
+   * The bytes cross the bridge as base64, as the RPC expects.
+   * @param walletId - The id of an open wallet
+   * @param bytes - The bytes to sign
+   * @returns The signature and the spend public key it verifies against
+   */
+  async signBytes(
+    walletId: number,
+    bytes: Uint8Array
+  ): Promise<SignMessageResponse> {
+    const params = {
+      method: 'sign_message',
+      params: {
+        buff: base64.stringify(bytes)
+      }
+    }
+    const response = await this._asyncCallWithRetry<
+      JsonRpc<SignMessageResponse>
+    >('invoke', walletId, JSON.stringify(params))
+
+    return this.handleRpcResponse(response)
   }
 
   // -----------------------------------------------------------------------------
