@@ -33,7 +33,7 @@
     "test": "node -r sucrase/register --test Masonfile.test.ts && mocha",
     "types.masonfile": "tsc -p tsconfig.masonfile.json",
     "update-sources": "ZERO_AR_DATE=1 node -r sucrase/register ./scripts/update-sources.ts",
-    "verify": "npm run lint && npm test && tsc --noEmit -p tsconfig.eslint.json"
+    "verify": "npm run lint && npm test && tsc --noEmit -p tsconfig.eslint.json && npm run types.masonfile"
   },
   "devDependencies": {
     "@edge.app/mason-types": "2.9.1",
