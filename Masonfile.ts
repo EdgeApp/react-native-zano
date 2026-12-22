@@ -32,6 +32,13 @@ import { join } from 'node:path'
 //
 // A run without `pack` runs the repository's tests. Nothing is published to
 // npm, and nothing builds on push: every run is requested.
+//
+// This file is one of nine copies, one in each library the runner packs, and
+// Masonfile.test.ts beside it is the same in all of them. Only PACK, and
+// what PACK alone uses, is a repository's own (zcash-native also imports
+// Node's modules without `node:`, which its older types do not know). Change
+// the rest in all nine. A repository that installs with yarn 1 refuses pins
+// (refuseYarnPins).
 
 /** How this repository installs and builds before `npm pack`. */
 interface PackConfig {
@@ -71,10 +78,11 @@ interface PackConfig {
  * .mason-bin. The script fetches zano_native_lib's LFS objects, so git-lfs
  * (a pinned release, checked against its published SHA-256) goes into
  * .mason-bin too, installing nothing on the Mac. git-lfs's filters are set
- * in the environment, as `git lfs install` would set them in ~/.gitconfig:
- * without them, `git lfs pull` skips the checkout and exits 0, leaving
- * pointer files where the libraries belong. Its submodules name GitHub's SSH
- * URLs, read over HTTPS, since a builder Mac has no GitHub key.
+ * in the environment: without them, `git lfs pull` skips the checkout and
+ * exits 0, leaving pointer files where the libraries belong. `git lfs
+ * install` would also set filter.lfs.process, which only speeds up large
+ * checkouts. zano_native_lib's submodules name GitHub's SSH URLs, read over
+ * HTTPS, since a builder Mac has no GitHub key.
  */
 export const PACK: PackConfig = {
   installer: 'npm',
@@ -148,7 +156,9 @@ export function setup(m: Setup): void {
           type: 'text',
           default: '{}',
           description:
-            'JSON map of package name to tarball URL, pinned before packing'
+            PACK.installer === 'yarn'
+              ? 'Not accepted: this repository installs with yarn 1, which cannot check a pin'
+              : 'JSON map of package name to tarball URL, pinned before packing'
         },
         pinsIntegrity: {
           type: 'text',
@@ -289,14 +299,11 @@ export function parsePinsIntegrity(
 }
 
 /**
- * Each tarball URL the lockfile resolves to, with the integrities it records
- * for it: package-lock.json's packages (and a v1 lockfile's nested
- * dependencies), or yarn.lock's entries.
+ * Each tarball URL package-lock.json resolves to, with the integrities it
+ * records for it: its packages, and a v1 lockfile's nested dependencies. A
+ * yarn repository takes no pins (refuseYarnPins), so yarn.lock is never read.
  */
-export function lockedIntegrities(
-  lockfile: string,
-  installer: 'npm' | 'yarn' = PACK.installer
-): Map<string, string[]> {
+export function lockedIntegrities(lockfile: string): Map<string, string[]> {
   const out = new Map<string, string[]>()
   const add = (resolved: unknown, sum: unknown): void => {
     if (typeof resolved !== 'string') return
@@ -304,15 +311,6 @@ export function lockedIntegrities(
     const list = out.get(url) ?? []
     list.push(typeof sum === 'string' ? sum : '')
     out.set(url, list)
-  }
-  if (installer === 'yarn') {
-    for (const entry of lockfile.split(/\n\s*\n/)) {
-      const resolved = /^\s+resolved "([^"]+)"/m.exec(entry)
-      if (resolved == null) continue
-      const sum = /^\s+integrity "?([^"\n]+?)"?\s*$/m.exec(entry)
-      add(resolved[1], sum?.[1])
-    }
-    return out
   }
   const lock = JSON.parse(lockfile)
   for (const entry of Object.values<any>(lock.packages ?? {})) {
@@ -356,15 +354,9 @@ export function checkPinIntegrity(
   }
 }
 
-/** The lockfile the installer wrote. */
+/** The lockfile npm wrote. */
 export async function readLockfile(workspace: string): Promise<string> {
-  return await readFile(
-    join(
-      workspace,
-      PACK.installer === 'yarn' ? 'yarn.lock' : 'package-lock.json'
-    ),
-    'utf8'
-  )
+  return await readFile(join(workspace, 'package-lock.json'), 'utf8')
 }
 
 /** The pins in a stable order, as the hash and pack.json carry them. */
@@ -451,7 +443,11 @@ export function integrity(data: Uint8Array): string {
 
 // ---- the stages -----------------------------------------------------------
 
-/** What the build stage hands the upload stage. */
+/**
+ * What the build stage hands the upload stage. A type rather than an
+ * interface, so it is the Json a stage may return.
+ */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
 export type PackBuild = {
   name: string
   version: string
@@ -465,13 +461,29 @@ export function buildEnv(): Record<string, string> {
   return { ...PACK.env, HUSKY: '0', CI: 'true' }
 }
 
+/**
+ * Fails when a yarn repository is given pins. Yarn 1 locks a tarball URL with
+ * its sha1 and no integrity line, so a pin's sha512 has nothing to be checked
+ * against.
+ */
+export function refuseYarnPins(
+  pins: Record<string, string>,
+  installer: 'npm' | 'yarn' = PACK.installer
+): void {
+  if (installer === 'yarn' && Object.keys(pins).length > 0) {
+    throw new Error(
+      'pins: this repository installs with yarn 1, whose lockfile records no sha512 for a tarball URL to check a pin against, so its pack takes no pins'
+    )
+  }
+}
+
 /** The install that fits the lockfile, refreshed first when pins changed package.json. */
 export function installCommands(pinned: boolean): string[] {
   if (PACK.installer === 'yarn') {
-    const yarn = 'npx --yes yarn@1.22.22'
-    return pinned
-      ? [`${yarn} install --ignore-scripts --non-interactive`]
-      : [`${yarn} install --frozen-lockfile --ignore-scripts --non-interactive`]
+    // refuseYarnPins keeps pins away from a yarn install.
+    return [
+      'npx --yes yarn@1.22.22 install --frozen-lockfile --ignore-scripts --non-interactive'
+    ]
   }
   return pinned
     ? [
@@ -552,12 +564,18 @@ export async function checkPackedMain(
     quiet: true
   })
   if (result.code !== 0) {
-    throw new Error(`the tarball has no ${main}, package.json's main`)
+    const said = result.stderr.trim()
+    throw new Error(
+      `the tarball has no readable ${main}, package.json's main${
+        said === '' ? '' : `: ${said}`
+      }`
+    )
   }
 }
 
 export async function packBuild(ctx: Stage): Promise<PackBuild> {
   const pins = parsePins(ctx.run.params.pins)
+  refuseYarnPins(pins)
   const sums = parsePinsIntegrity(ctx.run.params.pinsIntegrity, pins)
   const pkgPath = join(ctx.workspace, 'package.json')
   const pkg = JSON.parse(await readFile(pkgPath, 'utf8'))
@@ -592,6 +610,8 @@ export async function packBuild(ctx: Stage): Promise<PackBuild> {
   await mkdir(out, { recursive: true })
   await ctx.log.section('pack', async () => {
     try {
+      // prepare and prepack build the library, and an npmrc on the builder
+      // may turn scripts off, which npm pack would obey without an error.
       await ctx.sh(
         withPath(`npm pack --ignore-scripts=false --pack-destination ${OUT}`),
         { env }
@@ -624,7 +644,8 @@ export async function packBuild(ctx: Stage): Promise<PackBuild> {
   return result
 }
 
-/** The pack record: what consumers pin. */
+/** The pack record: what consumers pin. A type, so it is Json too. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
 export type PackJson = {
   url: string
   sha512: string
@@ -691,7 +712,8 @@ export async function packUpload(
     uploaded = true
     ctx.log.info(`uploaded ${url}`)
   } else {
-    throw new Error(`HEAD ${build.name} answered ${head.status}`)
+    const code = await refusalCode(http, key, origin, build.name)
+    throw new Error(`HEAD ${build.name} answered ${head.status}${code}`)
   }
 
   const pack: PackJson = {
@@ -732,17 +754,38 @@ export async function runTests(ctx: Stage): Promise<void> {
  * nothing. Only the <Code> element is kept: a signature error's body also
  * carries the access key id.
  */
-export async function spaceErrorCode(response: {
-  text?: () => Promise<string>
-}): Promise<string> {
+export async function spaceErrorCode(
+  response: Pick<Response, 'text'>
+): Promise<string> {
   let body = ''
   try {
-    body = response.text == null ? '' : await response.text()
+    body = await response.text()
   } catch {
+    // The status is the error; an unreadable body must not replace it.
     return ''
   }
   const code = /<Code>([A-Za-z0-9.]{1,64})<\/Code>/.exec(body)?.[1]
   return code == null ? '' : ` (${code})`
+}
+
+/**
+ * Why the Space refused a HEAD, whose answer has no body to say: the error
+ * code of the same request made as a GET, or nothing when that tells no more.
+ */
+async function refusalCode(
+  http: typeof fetch,
+  key: SpaceKey,
+  origin: string,
+  name: string
+): Promise<string> {
+  const headers = signedRequest(key, 'GET', name, new Uint8Array(), new Date())
+  try {
+    const got = await http(`${origin}/${name}`, { headers })
+    return got.status === 200 ? '' : await spaceErrorCode(got)
+  } catch {
+    // The HEAD's status is the error; this only adds to it.
+    return ''
+  }
 }
 
 export interface SpaceKey {
@@ -780,7 +823,7 @@ export function spaceKey(text: string): SpaceKey {
  */
 export function signedRequest(
   key: SpaceKey,
-  method: 'HEAD' | 'PUT',
+  method: 'GET' | 'HEAD' | 'PUT',
   name: string,
   body: Uint8Array,
   now: Date
